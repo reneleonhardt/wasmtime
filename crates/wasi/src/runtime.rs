@@ -24,12 +24,14 @@ use std::pin::{Pin, pin};
 use std::sync::LazyLock;
 use std::task::{Context, Poll, Waker};
 
-pub(crate) static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
-    tokio::runtime::Builder::new_multi_thread()
+static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_time()
         .enable_io()
         .build()
-        .unwrap()
+        .unwrap();
+    crate::sockets::ip_name_lookup::use_fallback_clock(runtime.handle());
+    runtime
 });
 
 /// Exactly like a [`tokio::task::JoinHandle`], except that it aborts the task when

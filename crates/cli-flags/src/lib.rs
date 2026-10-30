@@ -13,7 +13,7 @@
 
 use crate::opt::NonzeroDuration;
 use std::num::NonZeroUsize;
-use std::{fmt, num::NonZeroU32, path::PathBuf};
+use std::{fmt, num::NonZeroU32, path::PathBuf, time::Duration};
 use wasmtime::{Config, Engine, Result, WasmBacktraceDetails, WasmFeatures, bail};
 
 pub mod opt;
@@ -611,6 +611,8 @@ wasmtime_option_group! {
         pub inherit_network: Option<bool>,
         /// Indicates whether `wasi:sockets/ip-name-lookup` is enabled or not.
         pub allow_ip_name_lookup: Option<bool>,
+        /// Timeout for each hostname lookup (default: 30s). A timeout returns a resolver error.
+        pub ip_name_lookup_timeout: Option<Duration>,
         /// Indicates whether `wasi:sockets` TCP support is enabled or not.
         pub tcp: Option<bool>,
         /// Indicates whether `wasi:sockets` UDP support is enabled or not.
@@ -1794,6 +1796,47 @@ mod tests {
     use wasmtime::{OptLevel, RegallocAlgorithm};
 
     use super::*;
+
+    #[test]
+    fn ip_name_lookup_timeout_parsing() {
+        for (value, expected) in [
+            ("0s", Duration::ZERO),
+            ("250ms", Duration::from_millis(250)),
+        ] {
+            let input = format!(
+                "[wasi]\nip-name-lookup-timeout = {{ secs = {}, nanos = {} }}",
+                expected.as_secs(),
+                expected.subsec_nanos(),
+            );
+            let options: CommonOptions = toml::from_str(&input).unwrap();
+            assert_eq!(
+                options.wasi.ip_name_lookup_timeout,
+                Some(expected),
+                "{value}"
+            );
+
+            #[cfg(feature = "clap")]
+            {
+                let mut cli = <CommonOptions as clap::Parser>::try_parse_from([
+                    "wasmtime",
+                    "-S",
+                    &format!("ip-name-lookup-timeout={value}"),
+                ])
+                .unwrap();
+                cli.configure().unwrap();
+                assert_eq!(cli.wasi.ip_name_lookup_timeout, Some(expected));
+            }
+        }
+        #[cfg(feature = "clap")]
+        assert!(
+            <CommonOptions as clap::Parser>::try_parse_from([
+                "wasmtime",
+                "-S",
+                "ip-name-lookup-timeout=-1",
+            ])
+            .is_err()
+        );
+    }
 
     #[test]
     fn from_toml() {
